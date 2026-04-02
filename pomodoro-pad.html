@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="showCustomScrub" content="true">
+    <meta name="navIconDuration" content="1500">
+    <meta name="clearIntentDuration" content="2000">
+    <meta name="scrubBarActiveDuration" content="2000">
+    <meta name="inkWellDuration" content="3000">
+    <meta name="theme-color" content="#06b6d4">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="PomodoroPAD">
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="icon-192.png" type="image/png">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <title>PomodoroPAD | Dashboard</title>
+    <style>
+        :root, [data-theme="light"] {
+            --bg: #f8f9fc; --panel: #ffffff; --text-main: #1e293b; --text-muted: #64748b;
+            --mode-edit: #06b6d4; --mode-read: #64748b; --danger: #ef4444;
+            --footer-h: 70px; --fab-size: 64px; --ring-size: 76px;
+            --blur-bg: rgba(255,255,255,0.7);
+        }
+        [data-theme="dark"] {
+            --bg: #0f172a; --panel: #1e293b; --text-main: #e2e8f0; --text-muted: #94a3b8;
+            --mode-edit: #22d3ee; --mode-read: #94a3b8; --danger: #f87171;
+            --blur-bg: rgba(15,23,42,0.8);
+        }
+        [data-theme="sepia"] {
+            --bg: #f5f0e8; --panel: #ede6d6; --text-main: #44403c; --text-muted: #78716c;
+            --mode-edit: #d97706; --mode-read: #78716c; --danger: #dc2626;
+            --blur-bg: rgba(245,240,232,0.8);
+        }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body, html { margin: 0; padding: 0; height: 100%; background: var(--bg); font-family: 'Inter', sans-serif; overflow: hidden; }
+        
+        #editor {
+            position: fixed; top: 0; left: 0; right: 0; bottom: var(--footer-h); border: none;
+            padding: 30px 10px 10px 30px;
+            font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 1.7;
+            background: transparent; color: var(--text-main); resize: none; outline: none;
+            overflow-y: auto; scrollbar-width: none; z-index: 1;
+            transition: opacity 0.4s, filter 0.4s;
+            contain: layout style paint;
+        }
+        #editor::-webkit-scrollbar { display: none; }
+        #editor.save-lock { opacity: 0.3; pointer-events: none; filter: grayscale(1); }
+
+        #focus-mask {
+            position: fixed; top: 0; left: 0; right: 0; bottom: var(--footer-h);
+            pointer-events: none; z-index: 2; opacity: 0; transition: opacity 0.4s;
+            background: linear-gradient(to bottom,
+                var(--bg) 0%, var(--bg) 30%,
+                transparent 33%, transparent 67%,
+                var(--bg) 70%, var(--bg) 100%);
+        }
+        #focus-mask.active { opacity: 0.85; }
+
+        #scrub-bar {
+            position: fixed; right: 0; top: 0; bottom: var(--footer-h); width: 44px; z-index: 100;
+            background: rgba(0, 0, 0, 0.02); display: flex;
+            flex-direction: column; align-items: center; justify-content: space-between; padding: 40px 0;
+            cursor: pointer; touch-action: none; opacity: 0; transition: opacity 0.3s, background 0.3s; pointer-events: none;
+        }
+        #scrub-bar.visible { opacity: 1; pointer-events: auto; backdrop-filter: blur(4px); }
+        #scrub-bar.active-glow { background: rgba(6, 182, 212, 0.05); }
+        #scrub-bar.active-glow-read { background: rgba(100, 116, 139, 0.05); }
+        #scrub-fill { position: absolute; top: 0; right: 0; width: 100%; height: 0%; background: var(--mode-edit); opacity: 0.15; pointer-events: none; transition: background 0.4s; }
+        .scrub-marker { font-size: 9px; font-weight: 900; color: var(--text-muted); opacity: 0.5; user-select: none; pointer-events: none; }
+        #scrub-bubble { position: absolute; right: 52px; padding: 6px 10px; background: var(--text-main); color: white; border-radius: 6px; font-size: 10px; font-weight: bold; display: none; transform: translateY(-50%); pointer-events: none; }
+
+        .dashboard-footer { position: fixed; bottom: 0; width: 100%; height: var(--footer-h); background: var(--panel); display: flex; align-items: center; justify-content: space-between; padding: 0 32px; z-index: 150; border-radius: 24px 24px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,0.05); }
+        .stat-group { display: flex; flex-direction: column; width: 85px; }
+        .stat-label { font-size: 9px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; }
+        .stat-val { font-size: 13px; font-weight: 700; color: var(--text-main); }
+        
+        .fab-center-wrap { position: absolute; left: 50%; bottom: 25px; transform: translateX(-50%); z-index: 200; width: var(--ring-size); height: var(--ring-size); display: flex; align-items: center; justify-content: center; transition: opacity 0.3s, visibility 0.3s; }
+        .fab-center-wrap.ink-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+        .halo-svg { position: absolute; transform: rotate(-90deg); pointer-events: none; }
+        .halo-circle { fill: none; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 226; stroke-dashoffset: 226; transition: stroke-dashoffset 0.6s, stroke 0.4s; }
+        
+        .fab-main { width: var(--fab-size); height: var(--fab-size); border-radius: 50%; color: white; border: none; box-shadow: 0 10px 25px rgba(0,0,0,0.1); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); background: var(--mode-edit); }
+        .icon-stack { position: relative; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; }
+        .icon-stack svg { position: absolute; transition: opacity 0.2s, transform 0.2s; opacity: 0; transform: scale(0.6); pointer-events: none; }
+        .show-icon { opacity: 1 !important; transform: scale(1) !important; }
+        
+        @keyframes chargeProgress { from { width: 0%; } to { width: 100%; } }
+        @keyframes fabPulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); } 100% { transform: scale(1); box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); } }
+        
+        .pulse-util { animation: fabPulse 1.2s infinite; }
+        
+        /* Tint-specific class */
+        #icon-hamburger.tint-red { stroke: var(--danger) !important; transition: stroke 0.2s; }
+
+        .mode-edit .halo-circle { stroke: var(--mode-edit); stroke-dashoffset: 226; }
+        .mode-read .halo-circle { stroke: var(--mode-read); stroke-dashoffset: 0; }
+        .mode-read .fab-main:not(.menu-active):not(.pulse-util) { background: var(--mode-read); }
+        .fab-main.menu-active { background: var(--text-main) !important; transform: rotate(180deg); }
+        
+        .menu-options { position: absolute; bottom: 100px; left: 50%; transform: translateX(-50%) scale(0.9); display: flex; flex-direction: column; gap: 8px; opacity: 0; visibility: hidden; transition: opacity 0.3s, transform 0.3s, visibility 0.3s; pointer-events: none; }
+        .menu-options.active { opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%) scale(1); }
+        .menu-options.intent-lock .btn-option:not(.confirm-state) { pointer-events: none; opacity: 0.4; filter: grayscale(1); }
+
+        .btn-option { background: var(--panel); color: var(--text-main); border: 1px solid rgba(0,0,0,0.06); padding: 16px 24px; border-radius: 20px; font-size: 14px; font-weight: 700; width: 220px; cursor: pointer; position: relative; overflow: hidden; transition: background 0.2s, color 0.2s, opacity 0.2s, filter 0.2s; }
+        .btn-option.confirm-state { background: var(--text-main) !important; color: white !important; z-index: 5; }
+        .btn-option.confirm-state::before { content: ''; position: absolute; top: 0; left: 0; height: 100%; width: 0%; background: rgba(148, 163, 184, 0.25); animation: chargeProgress var(--charge-duration, 3s) linear forwards; }
+        
+        .blur-bg { position: fixed; inset: 0; background: var(--blur-bg); backdrop-filter: blur(12px); display: none; z-index: 140; }
+
+        .ink-well { display: flex; gap: 0; align-items: center; position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); z-index: 160; cursor: pointer; border-radius: 4px; overflow: hidden; outline: 1px solid rgba(0,0,0,0.12); transition: gap 0.3s, bottom 0.3s, border-radius 0.3s, overflow 0.3s, outline 0.3s; }
+        .ink-well.expanded { gap: 12px; bottom: 50%; transform: translateX(-50%) translateY(50%); cursor: default; border-radius: 20px; overflow: visible; outline: none; }
+        .ink-drop { height: 7px; border-radius: 0; border: none; transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+        .ink-drop.minor { width: 12px; }
+        .ink-drop.major { width: 36px; }
+        .ink-drop span { font-size: 0; opacity: 0; font-weight: 700; white-space: nowrap; transition: font-size 0.3s, opacity 0.3s; pointer-events: none; }
+        .ink-well.expanded .ink-drop { width: 64px; height: 32px; border-radius: 16px; cursor: pointer; opacity: 1; }
+        .ink-well.expanded .ink-drop span { font-size: 11px; opacity: 1; }
+        .ink-well.expanded .ink-drop:hover { transform: scale(1.05); }
+        .ink-well.expanded .ink-drop.active { box-shadow: 0 0 0 2px var(--text-muted); }
+        .ink-drop[data-t="light"] { background: #e2e8f0; }
+        .ink-drop[data-t="light"] span { color: #1e293b; }
+        .ink-drop[data-t="dark"] { background: #334155; }
+        .ink-drop[data-t="dark"] span { color: #e2e8f0; }
+        .ink-drop[data-t="sepia"] { background: #d6cdb7; }
+        .ink-drop[data-t="sepia"] span { color: #44403c; }
+        .ink-ripple { position: fixed; border-radius: 50%; pointer-events: none; z-index: 9999; transform: scale(0); opacity: 0.85; }
+
+        #preview-overlay {
+            position: fixed; inset: 0; z-index: 500; background: var(--bg);
+            display: flex; flex-direction: column;
+            transform: translateY(100%); opacity: 0;
+            transition: transform 0.4s cubic-bezier(0.4,0,0.2,1), opacity 0.3s;
+            pointer-events: none;
+        }
+        #preview-overlay.active { transform: translateY(0); opacity: 1; pointer-events: auto; }
+        .preview-toolbar {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 0 16px; height: 48px; min-height: 48px;
+            background: var(--panel); border-bottom: 1px solid rgba(0,0,0,0.06);
+        }
+        .preview-title { font-size: 13px; font-weight: 700; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; margin: 0 12px; text-align: center; }
+        .preview-btn { background: none; border: none; cursor: pointer; padding: 6px; border-radius: 8px; color: var(--text-muted); transition: color 0.2s, background 0.2s; }
+        .preview-btn:hover { color: var(--text-main); background: rgba(0,0,0,0.05); }
+        #preview-frame { flex: 1; border: none; width: 100%; background: #fff; }
+        .preview-console {
+            position: relative; background: #1e1e1e; color: #d4d4d4;
+            font-family: 'JetBrains Mono', monospace; font-size: 11px;
+            transition: height 0.3s ease;
+        }
+        .preview-console.collapsed { height: 32px; }
+        .preview-console.expanded { height: 33vh; }
+        .console-bar {
+            height: 32px; display: flex; align-items: center; padding: 0 12px;
+            cursor: pointer; user-select: none; border-top: 1px solid #333;
+            gap: 8px;
+        }
+        .console-bar .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+        .console-bar .dot.ok { background: #4ade80; }
+        .console-bar .dot.err { background: #f87171; }
+        .console-bar .msg { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; }
+        .console-bar.has-err { background: #dc2626; }
+        .console-bar.has-err .msg { color: #fff; opacity: 1; }
+        .console-bar.has-err .toggle-icon { stroke: #fff; }
+        .preview-console.expanded .console-bar.has-err { background: transparent; }
+        .preview-console.expanded .console-bar.has-err .msg { color: #d4d4d4; opacity: 0.7; }
+        .preview-console.expanded .console-bar.has-err .toggle-icon { stroke: currentColor; }
+        .console-bar .toggle-icon { opacity: 0; transition: transform 0.3s, opacity 0.3s; }
+        .preview-console.has-logs .console-bar .toggle-icon { opacity: 0.5; }
+        .preview-console.expanded .toggle-icon { transform: rotate(180deg); }
+        .console-logs {
+            height: calc(100% - 32px); overflow-y: auto; padding: 6px 12px;
+            display: none; scrollbar-width: thin; scrollbar-color: #555 transparent;
+        }
+        .preview-console.expanded .console-logs { display: block; }
+        .console-logs div { padding: 2px 0; border-bottom: 1px solid #2a2a2a; word-break: break-all; }
+        .console-logs .log-warn { color: #facc15; }
+        .console-logs .log-error { color: #f87171; }
+        .console-logs .log-info { color: #60a5fa; }
+    </style>
+</head>
+<body>
+<div class="app-container">
+    <textarea id="editor" spellcheck="false" placeholder="Begin your draft..."></textarea>
+    <div id="focus-mask"></div>
+    <div id="scrub-bar">
+        <div id="scrub-fill"></div>
+        <div id="scrub-bubble">0%</div>
+        <div class="scrub-marker">TOP</div><div class="scrub-marker">50</div><div class="scrub-marker">END</div>
+    </div>
+    <div class="dashboard-footer">
+        <div class="stat-group"><span class="stat-label">Chars</span><span id="char-count" class="stat-val">0</span></div>
+        <div class="fab-center-wrap mode-edit" id="fab-wrap">
+            <svg class="halo-svg" width="76" height="76"><circle class="halo-circle" cx="38" cy="38" r="36"></circle></svg>
+            <button class="fab-main" id="fab-trigger" onclick="handleFabClick()">
+                <div class="icon-stack">
+                    <svg id="icon-pen" class="show-icon" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.121 2.121 0 113 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                    <svg id="icon-eye" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                    <svg id="icon-save" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"></path></svg>
+                    <svg id="icon-hamburger" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                    <svg id="icon-up" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"></path></svg>
+                    <svg id="icon-down" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path d="M19 9l-7 7-7-7"></path></svg>
+                </div>
+            </button>
+            <div class="menu-options" id="menu-options">
+                <button class="btn-option" id="preview-btn" style="display:none" onclick="openPreview()">Live Preview</button>
+                <button class="btn-option" id="mode-toggle-btn" onclick="startModeTransition()">Enter Read Mode</button>
+                <button class="btn-option" id="focus-btn" style="display:none" onclick="toggleFocus()">Focus Read</button>
+                <button class="btn-option" id="export-btn" style="display:none" onclick="exportDocument()">Export Document</button>
+                <button class="btn-option" id="clear-btn" onclick="handleClearAction()">Clear All</button>
+            </div>
+        </div>
+        <div class="stat-group" style="text-align: right;"><span class="stat-label">Size</span><span id="file-size" class="stat-val">0 KB</span></div>
+        <div class="ink-well" id="ink-well" onclick="inkWellTap(event)">
+            <div class="ink-drop" data-t="light"><span>Light</span></div>
+            <div class="ink-drop" data-t="dark"><span>Dark</span></div>
+            <div class="ink-drop" data-t="sepia"><span>Sepia</span></div>
+        </div>
+    </div>
+</div>
+<div class="blur-bg" id="blur-bg" onclick="toggleMenu()"></div>
+<div id="preview-overlay">
+    <div class="preview-toolbar">
+        <button class="preview-btn" onclick="refreshPreview()" title="Refresh">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+        </button>
+        <span class="preview-title" id="preview-title">Preview</span>
+        <button class="preview-btn" onclick="closePreview()" title="Close">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+    </div>
+    <iframe id="preview-frame" sandbox="allow-scripts"></iframe>
+    <div class="preview-console collapsed" id="preview-console">
+        <div class="console-bar" onclick="toggleConsole()">
+            <div class="dot ok" id="console-dot"></div>
+            <span class="msg" id="console-msg">Ready</span>
+            <svg class="toggle-icon" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg>
+        </div>
+        <div class="console-logs" id="console-logs"></div>
+    </div>
+</div>
+
+<script>
+    const getM = (n) => document.querySelector(`meta[name="${n}"]`)?.getAttribute('content');
+    const CONFIG = {
+        clearT: parseInt(getM('clearIntentDuration')) || 3000,
+        navT: parseInt(getM('navIconDuration')) || 1500,
+        scrubT: parseInt(getM('scrubBarActiveDuration')) || 2000,
+        inkT: parseInt(getM('inkWellDuration')) || 3000,
+        useScrub: getM('showCustomScrub') === 'true'
+    };
+
+    const editor = document.getElementById('editor'), scrub = document.getElementById('scrub-bar'), fab = document.getElementById('fab-wrap'), menu = document.getElementById('menu-options');
+    const bubble = document.getElementById('scrub-bubble'), trigger = document.getElementById('fab-trigger');
+    const charCountEl = document.getElementById('char-count'), fileSizeEl = document.getElementById('file-size'), scrubFillEl = document.getElementById('scrub-fill');
+    const encoder = new TextEncoder();
+    let lastY = 0, navTo, scrubTo, sizeTo, charTo, assistant = null, isScrubbing = false, scrollThrottle = false, domUpdateScheduled = false;
+
+    function getByteSize(text) {
+        return encoder.encode(text).length;
+    }
+
+    function scheduleDOMUpdate(updateFn) {
+        if (!domUpdateScheduled) {
+            domUpdateScheduled = true;
+            requestAnimationFrame(() => {
+                updateFn();
+                domUpdateScheduled = false;
+            });
+        }
+    }
+
+    function updateUI() {
+        const v = editor.value;
+        clearTimeout(charTo);
+        charTo = setTimeout(() => {
+            scheduleDOMUpdate(() => {
+                charCountEl.textContent = v.length.toLocaleString();
+            });
+        }, 100);
+        clearTimeout(sizeTo);
+        sizeTo = setTimeout(() => {
+            scheduleDOMUpdate(() => {
+                fileSizeEl.textContent = (getByteSize(v) / 1024).toFixed(1) + " KB";
+            });
+        }, 150);
+        
+        if (!scrollThrottle) {
+            scrollThrottle = true;
+            requestAnimationFrame(() => {
+                const pct = (editor.scrollTop / (editor.scrollHeight - editor.clientHeight)) * 100 || 0;
+                if (CONFIG.useScrub && editor.scrollHeight > editor.clientHeight) {
+                    scheduleDOMUpdate(() => {
+                        scrubFillEl.style.height = pct + "%";
+                    });
+                    scrub.classList.add('visible');
+                    if (!isScrubbing) {
+                        clearTimeout(scrubTo);
+                        scrubTo = setTimeout(() => scrub.classList.remove('visible'), CONFIG.scrubT);
+                    }
+                    if (!menu.classList.contains('active')) {
+                        assistant = editor.scrollTop > lastY ? 'down' : (editor.scrollTop < lastY ? 'up' : null);
+                        setIcons();
+                        clearTimeout(navTo);
+                        navTo = setTimeout(() => { assistant = null; setIcons(); }, CONFIG.navT);
+                    }
+                } else if (CONFIG.useScrub) {
+                    scrub.classList.remove('visible');
+                }
+                lastY = editor.scrollTop;
+                scrollThrottle = false;
+            });
+        }
+    }
+
+    function handleScrub(e) {
+        const rect = scrub.getBoundingClientRect();
+        const rawY = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+        const y = Math.max(0, Math.min(rawY, rect.height));
+        const pct = y / rect.height;
+        editor.scrollTop = pct * (editor.scrollHeight - editor.clientHeight);
+        bubble.style.top = `${y}px`;
+        bubble.textContent = `${Math.round(pct * 100)}%`;
+        bubble.style.display = 'block';
+        updateUI();
+    }
+
+    const scrubGlow = () => fab.classList.contains('mode-read') ? 'active-glow-read' : 'active-glow';
+    const scrubStart = (e) => { isScrubbing = true; scrub.classList.add(scrubGlow()); handleScrub(e); };
+    const scrubEnd = () => { isScrubbing = false; scrub.classList.remove('active-glow', 'active-glow-read'); bubble.style.display = 'none'; };
+    scrub.addEventListener('mousedown', scrubStart);
+    scrub.addEventListener('touchstart', scrubStart, {passive: false});
+    window.addEventListener('mousemove', (e) => { if(isScrubbing) handleScrub(e); });
+    window.addEventListener('touchmove', (e) => { if(isScrubbing) { e.preventDefault(); handleScrub(e); } }, {passive: false});
+    window.addEventListener('mouseup', scrubEnd);
+    window.addEventListener('touchend', scrubEnd);
+
+    function setIcons() {
+        document.querySelectorAll('.icon-stack svg').forEach(s => s.classList.remove('show-icon'));
+        let id = 'icon-pen';
+        if (fab.classList.contains('mode-save')) id = 'icon-save';
+        else if (trigger.classList.contains('menu-active')) id = 'icon-hamburger';
+        else if (assistant) id = `icon-${assistant}`;
+        else if (fab.classList.contains('mode-read')) id = 'icon-eye';
+        document.getElementById(id).classList.add('show-icon');
+    }
+
+    const Intent = {
+        el: null, html: '', t: null, interval: null,
+        start(el, label, cb) {
+            this.cancel(); this.el = el; this.html = el.innerHTML;
+            el.classList.add('confirm-state'); menu.classList.add('intent-lock');
+            el.innerHTML = `<span>${label}</span>`;
+            el.style.setProperty('--charge-duration', CONFIG.clearT + 'ms');
+            
+            const icon = document.getElementById('icon-hamburger');
+            icon.classList.add('tint-red');
+            this.interval = setInterval(() => { icon.classList.toggle('tint-red'); }, 500);
+
+            this.t = setTimeout(() => { cb(); this.cancel(); }, CONFIG.clearT);
+        },
+        cancel() { 
+            if(!this.el) return; 
+            clearTimeout(this.t); 
+            clearInterval(this.interval);
+            const el = this.el, html = this.html;
+            this.el = null;
+            
+            document.getElementById('icon-hamburger').classList.remove('tint-red');
+            el.classList.remove('confirm-state'); 
+            menu.classList.remove('intent-lock'); 
+            el.innerHTML = html;
+        }
+    };
+
+    function toggleMenu() {
+        const act = menu.classList.toggle('active');
+        document.getElementById('blur-bg').style.display = act ? 'block' : 'none';
+        trigger.classList.toggle('menu-active', act);
+        if (act) {
+            const isR = fab.classList.contains('mode-read'), empty = !editor.value.trim();
+            if (focusMode) {
+                document.getElementById('mode-toggle-btn').style.display = 'none';
+                document.getElementById('clear-btn').style.display = 'none';
+                document.getElementById('export-btn').style.display = 'none';
+                document.getElementById('focus-btn').style.display = 'block';
+                document.getElementById('focus-btn').textContent = 'Exit Focus';
+            } else {
+                document.getElementById('mode-toggle-btn').style.display = (isR || !empty) ? 'block' : 'none';
+                const hasHtml = /<html[\s>]/i.test(editor.value) && /<body[\s>]/i.test(editor.value);
+                document.getElementById('preview-btn').style.display = (!isR && hasHtml) ? 'block' : 'none';
+                document.getElementById('clear-btn').style.display = isR ? "none" : "block";
+                document.getElementById('clear-btn').innerHTML = empty ? "Generate Lorem" : "Clear All";
+                document.getElementById('export-btn').style.display = (isR && !empty) ? "block" : "none";
+                document.getElementById('focus-btn').style.display = isR ? "block" : "none";
+                document.getElementById('focus-btn').textContent = 'Enter Focus';
+            }
+        } else {
+            Intent.cancel();
+            document.getElementById('mode-toggle-btn').style.display = 'block';
+            document.getElementById('preview-btn').style.display = 'none';
+            document.getElementById('export-btn').style.display = 'none';
+            document.getElementById('clear-btn').style.display = 'block';
+            document.getElementById('focus-btn').style.display = 'none';
+        }
+        setIcons();
+    }
+
+    function handleFabClick() { if (assistant) editor.scrollTo({ top: assistant === 'up' ? 0 : editor.scrollHeight, behavior: 'smooth' }); else toggleMenu(); }
+
+    function doExport() {
+        const old = fab.className;
+        fab.className = 'fab-center-wrap mode-save'; trigger.classList.add('pulse-util');
+        editor.classList.add('save-lock'); setIcons();
+        setTimeout(() => {
+            const now = new Date();
+            const dateStr = now.getFullYear() + String(now.getMonth()+1).padStart(2,'0') + String(now.getDate()).padStart(2,'0') + String(now.getHours()).padStart(2,'0') + String(now.getMinutes()).padStart(2,'0');
+            const hash = Math.random().toString(36).substring(2,10).toUpperCase();
+            const lnk = document.createElement('a');
+            lnk.download = `PomodoroPAD-Export-${dateStr}-${hash}.html`;
+            const url = URL.createObjectURL(new Blob([editor.value], {type:'text/html'}));
+            lnk.href = url; lnk.click(); URL.revokeObjectURL(url);
+            setTimeout(() => { fab.className = old; trigger.classList.remove('pulse-util'); editor.classList.remove('save-lock'); setIcons(); }, 1000);
+        }, 800);
+    }
+
+    function exportDocument() { toggleMenu(); doExport(); }
+
+    function handleClearAction() {
+        const btn = document.getElementById('clear-btn');
+        if (!editor.value.trim()) { 
+            toggleMenu(); 
+            editor.value = generateLorem(); 
+            updateUI(); return; 
+        }
+        if (Intent.el !== btn) Intent.start(btn, "Tap to Cancel", () => { editor.value = ""; updateUI(); toggleMenu(); }); else Intent.cancel();
+    }
+
+    function doModeToggle() {
+        const isR = editor.toggleAttribute('readonly');
+        fab.classList.toggle('mode-edit', !isR); fab.classList.toggle('mode-read', isR);
+        document.getElementById('mode-toggle-btn').textContent = isR ? 'Enter Edit Mode' : 'Enter Read Mode';
+        document.getElementById('scrub-fill').style.background = isR ? 'var(--mode-read)' : 'var(--mode-edit)';
+        if (!isR && focusMode) { focusMode = false; document.getElementById('focus-mask').classList.remove('active'); }
+        setIcons();
+    }
+
+    function startModeTransition() { toggleMenu(); setTimeout(doModeToggle, 400); }
+
+    function generateLorem() {
+        const words = ['lorem','ipsum','dolor','sit','amet','consectetur','adipiscing','elit','sed','do','eiusmod','tempor','incididunt','ut','labore','et','dolore','magna','aliqua','enim','ad','minim','veniam','quis','nostrud','exercitation','ullamco','laboris','nisi','aliquip','ex','ea','commodo','consequat','duis','aute','irure','in','reprehenderit','voluptate','velit','esse','cillum','fugiat','nulla','pariatur','excepteur','sint','occaecat','cupidatat','non','proident','sunt','culpa','qui','officia','deserunt','mollit','anim','id','est','laborum','porta','nibh','venenatis','cras','pulvinar','mattis','nunc','pellentesque','habitant','morbi','tristique','senectus','netus','malesuada','fames','ac','turpis','egestas','maecenas','pharetra','convallis','posuere'];
+        const pick = () => words[Math.random() * words.length | 0];
+        const sentence = () => {
+            let s = Array.from({length: 4 + (Math.random() * 14 | 0)}, pick).join(' ');
+            return s.charAt(0).toUpperCase() + s.slice(1) + '.';
+        };
+        const paragraph = () => Array.from({length: 2 + (Math.random() * (Math.random() * 12) | 0)}, sentence).join(' ');
+        const pCount = Math.round(Math.pow(Math.random(), 0.8) * 15);
+        if (pCount === 0) return sentence();
+        return Array.from({length: pCount}, paragraph).join('\n\n');
+    }
+
+    function closeMenuIfOpen() { if (menu.classList.contains('active')) toggleMenu(); }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey && e.key === 's') {
+            e.preventDefault();
+            if (!editor.value.trim()) return;
+            closeMenuIfOpen();
+            doExport();
+        } else if (e.ctrlKey && e.shiftKey && e.key === 'M') {
+            e.preventDefault();
+            closeMenuIfOpen();
+            doModeToggle();
+        }
+        // Blur active element after any successful shortcut
+        if ((e.ctrlKey && e.key === 's' && editor.value.trim()) || 
+            (e.ctrlKey && e.shiftKey && e.key === 'M')) {
+            document.activeElement.blur();
+        }
+    });
+
+    const INK_COLORS = { light: '#f8f9fc', dark: '#0f172a', sepia: '#f5f0e8' };
+    let inkExpanded = false, inkCollapseTimer = null;
+    const INK_ORDER = { light: ['dark','light','sepia'], dark: ['light','dark','sepia'], sepia: ['light','sepia','dark'] };
+    function reorderDrops(order) {
+        const well = document.getElementById('ink-well');
+        const drops = [...well.querySelectorAll('.ink-drop')];
+        order.forEach(k => { const d = drops.find(d => d.dataset.t === k); well.appendChild(d); });
+    }
+    function applyTheme(t) {
+        document.body.setAttribute('data-theme', t);
+        reorderDrops(inkExpanded ? ['light','dark','sepia'] : INK_ORDER[t]);
+        document.getElementById('ink-well').querySelectorAll('.ink-drop').forEach(d => {
+            const isActive = d.dataset.t === t;
+            d.classList.toggle('active', isActive);
+            d.classList.toggle('major', isActive);
+            d.classList.toggle('minor', !isActive);
+        });
+    }
+    function inkWellTap(e) {
+        const well = document.getElementById('ink-well');
+        const drop = e.target.closest('.ink-drop');
+        if (!inkExpanded) {
+            well.classList.add('expanded'); inkExpanded = true;
+            reorderDrops(['light','dark','sepia']);
+            fab.classList.add('ink-hidden');
+            clearTimeout(inkCollapseTimer);
+            inkCollapseTimer = setTimeout(collapseInk, CONFIG.inkT);
+            return;
+        }
+        if (drop) {
+            const theme = drop.dataset.t;
+            if ((document.body.getAttribute('data-theme') || 'light') !== theme) {
+                const rect = drop.getBoundingClientRect();
+                const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+                const maxR = Math.hypot(Math.max(cx, innerWidth - cx), Math.max(cy, innerHeight - cy));
+                const ripple = document.createElement('div');
+                ripple.className = 'ink-ripple';
+                ripple.style.cssText = `left:${cx}px;top:${cy}px;width:${maxR*2}px;height:${maxR*2}px;margin-left:${-maxR}px;margin-top:${-maxR}px;background:${INK_COLORS[theme]};`;
+                document.body.appendChild(ripple);
+                requestAnimationFrame(() => {
+                    ripple.style.transition = 'transform 0.5s cubic-bezier(0.4,0,0.2,1), opacity 0.15s ease 0.45s';
+                    ripple.style.transform = 'scale(1)';
+                    setTimeout(() => { applyTheme(theme); ripple.style.opacity = '0'; }, 420);
+                    setTimeout(() => ripple.remove(), 600);
+                });
+            }
+            collapseInk();
+        }
+    }
+    function collapseInk() {
+        clearTimeout(inkCollapseTimer);
+        document.getElementById('ink-well').classList.remove('expanded');
+        fab.classList.remove('ink-hidden');
+        inkExpanded = false;
+        reorderDrops(INK_ORDER[document.body.getAttribute('data-theme') || 'light']);
+    }
+    applyTheme('light');
+
+    const CONSOLE_INJECT = `<script>
+(function(){
+    var _l=console.log,_w=console.warn,_e=console.error,_i=console.info;
+    function s(t,a){parent.postMessage({_pomodoroConsole:true,type:t,msg:Array.from(a).map(function(x){try{return typeof x==='object'?JSON.stringify(x):String(x)}catch(e){return String(x)}}).join(' ')},'*');}
+    console.log=function(){s('log',arguments);_l.apply(console,arguments);};
+    console.warn=function(){s('warn',arguments);_w.apply(console,arguments);};
+    console.error=function(){s('error',arguments);_e.apply(console,arguments);};
+    console.info=function(){s('info',arguments);_i.apply(console,arguments);};
+    window.onerror=function(m,u,l,c,e){s('error',['['+l+':'+c+'] '+m]);return false;};
+    window.addEventListener('unhandledrejection',function(e){s('error',['Unhandled: '+e.reason]);});
+})();<\/script>`;
+    let consoleLogs = [], errCount = 0;
+
+    function injectConsole(html) {
+        const idx = html.search(/<head[^>]*>/i);
+        if (idx !== -1) {
+            const end = html.indexOf('>', idx) + 1;
+            return html.slice(0, end) + CONSOLE_INJECT + html.slice(end);
+        }
+        return CONSOLE_INJECT + html;
+    }
+
+    window.addEventListener('message', (e) => {
+        if (e.data && e.data._pomodoroConsole) {
+            const { type, msg } = e.data;
+            consoleLogs.push({ type, msg });
+            document.getElementById('preview-console').classList.add('has-logs');
+            const msgEl = document.getElementById('console-msg');
+            if (type === 'error') {
+                errCount++;
+                document.getElementById('console-dot').className = 'dot err';
+                const bar = document.querySelector('.console-bar');
+                bar.classList.add('has-err');
+                msgEl.textContent = errCount === 1 ? 'An error has been thrown' : errCount + ' errors detected';
+            }
+            const logs = document.getElementById('console-logs');
+            const div = document.createElement('div');
+            div.className = 'log-' + type;
+            div.textContent = (type === 'log' ? '' : '[' + type.toUpperCase() + '] ') + msg;
+            logs.appendChild(div);
+            logs.scrollTop = logs.scrollHeight;
+        }
+    });
+
+    function resetConsole() {
+        consoleLogs = []; errCount = 0;
+        document.getElementById('console-dot').className = 'dot ok';
+        document.getElementById('console-msg').textContent = 'Ready';
+        document.getElementById('console-logs').innerHTML = '';
+        document.querySelector('.console-bar').classList.remove('has-err');
+        document.getElementById('preview-console').className = 'preview-console collapsed';
+    }
+
+    function toggleConsole() {
+        if (consoleLogs.length === 0) return;
+        document.getElementById('preview-console').classList.toggle('collapsed');
+        document.getElementById('preview-console').classList.toggle('expanded');
+    }
+
+    function loadPreview() {
+        resetConsole();
+        const frame = document.getElementById('preview-frame');
+        frame.srcdoc = '';
+        requestAnimationFrame(() => { frame.srcdoc = injectConsole(editor.value); });
+        const m = editor.value.match(/<title[^>]*>([^<]*)<\/title>/i);
+        document.getElementById('preview-title').textContent = (m && m[1].trim()) || 'Preview';
+    }
+    function openPreview() {
+        toggleMenu();
+        loadPreview();
+        document.getElementById('preview-overlay').classList.add('active');
+    }
+    function refreshPreview() { loadPreview(); }
+    function closePreview() {
+        document.getElementById('preview-overlay').classList.remove('active');
+    }
+
+    let focusMode = false;
+    function toggleFocus() {
+        toggleMenu();
+        focusMode = !focusMode;
+        document.getElementById('focus-mask').classList.toggle('active', focusMode);
+    }
+
+    editor.addEventListener('scroll', updateUI);
+    editor.addEventListener('input', updateUI);
+    updateUI();
+
+    // PWA Service Worker Registration
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js')
+            .then(() => console.log('SW registered'))
+            .catch(() => console.log('SW registration failed'));
+    }
+</script>
+</body>
+</html>
