@@ -255,33 +255,23 @@
     const bubble = document.getElementById('scrub-bubble'), trigger = document.getElementById('fab-trigger');
     const charCountEl = document.getElementById('char-count'), fileSizeEl = document.getElementById('file-size'), scrubFillEl = document.getElementById('scrub-fill');
     const encoder = new TextEncoder();
-    let lastY = 0, navTo, scrubTo, sizeTo, charTo, assistant = null, isScrubbing = false, scrollThrottle = false, domUpdateScheduled = false;
+    let lastY = 0, navTo, scrubTo, sizeTo, charTo, assistant = null, isScrubbing = false, scrollThrottle = false;
 
     function getByteSize(text) {
         return encoder.encode(text).length;
-    }
-
-    function scheduleDOMUpdate(updateFn) {
-        if (!domUpdateScheduled) {
-            domUpdateScheduled = true;
-            requestAnimationFrame(() => {
-                updateFn();
-                domUpdateScheduled = false;
-            });
-        }
     }
 
     function updateUI() {
         const v = editor.value;
         clearTimeout(charTo);
         charTo = setTimeout(() => {
-            scheduleDOMUpdate(() => {
+            requestAnimationFrame(() => {
                 charCountEl.textContent = v.length.toLocaleString();
             });
         }, 100);
         clearTimeout(sizeTo);
         sizeTo = setTimeout(() => {
-            scheduleDOMUpdate(() => {
+            requestAnimationFrame(() => {
                 fileSizeEl.textContent = (getByteSize(v) / 1024).toFixed(1) + " KB";
             });
         }, 150);
@@ -291,9 +281,7 @@
             requestAnimationFrame(() => {
                 const pct = (editor.scrollTop / (editor.scrollHeight - editor.clientHeight)) * 100 || 0;
                 if (CONFIG.useScrub && editor.scrollHeight > editor.clientHeight) {
-                    scheduleDOMUpdate(() => {
-                        scrubFillEl.style.height = pct + "%";
-                    });
+                    scrubFillEl.style.height = pct + "%";
                     scrub.classList.add('visible');
                     if (!isScrubbing) {
                         clearTimeout(scrubTo);
@@ -330,7 +318,7 @@
     const scrubStart = (e) => { isScrubbing = true; scrub.classList.add(scrubGlow()); handleScrub(e); };
     const scrubEnd = () => { isScrubbing = false; scrub.classList.remove('active-glow', 'active-glow-read'); bubble.style.display = 'none'; };
     scrub.addEventListener('mousedown', scrubStart);
-    scrub.addEventListener('touchstart', scrubStart, {passive: false});
+    scrub.addEventListener('touchstart', scrubStart, {passive: true});
     window.addEventListener('mousemove', (e) => { if(isScrubbing) handleScrub(e); });
     window.addEventListener('touchmove', (e) => { if(isScrubbing) { e.preventDefault(); handleScrub(e); } }, {passive: false});
     window.addEventListener('mouseup', scrubEnd);
@@ -398,11 +386,6 @@
             }
         } else {
             Intent.cancel();
-            document.getElementById('mode-toggle-btn').style.display = 'block';
-            document.getElementById('preview-btn').style.display = 'none';
-            document.getElementById('export-btn').style.display = 'none';
-            document.getElementById('clear-btn').style.display = 'block';
-            document.getElementById('focus-btn').style.display = 'none';
         }
         setIcons();
     }
@@ -420,8 +403,8 @@
             const lnk = document.createElement('a');
             lnk.download = `PomodoroPAD-Export-${dateStr}-${hash}.html`;
             const url = URL.createObjectURL(new Blob([editor.value], {type:'text/html'}));
-            lnk.href = url; lnk.click(); URL.revokeObjectURL(url);
-            setTimeout(() => { fab.className = old; trigger.classList.remove('pulse-util'); editor.classList.remove('save-lock'); setIcons(); }, 1000);
+            lnk.href = url; lnk.click();
+            setTimeout(() => { URL.revokeObjectURL(url); fab.className = old; trigger.classList.remove('pulse-util'); editor.classList.remove('save-lock'); setIcons(); }, 1000);
         }, 800);
     }
 
@@ -449,16 +432,19 @@
     function startModeTransition() { toggleMenu(); setTimeout(doModeToggle, 400); }
 
     function generateLorem() {
-        const words = ['lorem','ipsum','dolor','sit','amet','consectetur','adipiscing','elit','sed','do','eiusmod','tempor','incididunt','ut','labore','et','dolore','magna','aliqua','enim','ad','minim','veniam','quis','nostrud','exercitation','ullamco','laboris','nisi','aliquip','ex','ea','commodo','consequat','duis','aute','irure','in','reprehenderit','voluptate','velit','esse','cillum','fugiat','nulla','pariatur','excepteur','sint','occaecat','cupidatat','non','proident','sunt','culpa','qui','officia','deserunt','mollit','anim','id','est','laborum','porta','nibh','venenatis','cras','pulvinar','mattis','nunc','pellentesque','habitant','morbi','tristique','senectus','netus','malesuada','fames','ac','turpis','egestas','maecenas','pharetra','convallis','posuere'];
-        const pick = () => words[Math.random() * words.length | 0];
+        const words = ['lorem','ipsum','dolor','sit','amet','consectetur','adipiscing','elit','sed','do','eiusmod','tempor','incididunt','ut','labore','et','dolore','magna','aliqua','enim','ad','minim','veniam','quis','nostrud','exercitation','ullamco','laboris','nisi','aliquip','ex','ea','commodo','consequat','duis','aute','irure','in','reprehenderit','voluptate','velit','esse','cillum','fugiat','nulla','pariatur','excepteur','sint','occaecat','cupidatat','non','proident','sunt','culpa','qui','officia','deserunt','mollit','anim','id','est','laborum','porta','nibh','venenatis','cras','pulvinar','mattis','nunc','pellentesque','habitant','morbi','tristique','senectus','netus','malesuada','fames','ac','turpis','egestas','maecenas','pharetra','convallis','posuere','viverra','accumsan','lacus','vel','facilisis','volutpat','dictum','risus','feugiat','pretium','fusce','dapibus','tellus','cursus','natoque','penatibus','magnis','dis','parturient','montes','nascetur','ridiculus','mus','donec','vitae','sapien','libero','faucibus','ornare','suspendisse','potenti','nullam','vehicula','arcu','gravida','hendrerit','lectus','auctor','neque','primis','orci','luctus','ultrices','cubilia','curae','praesent','blandit','euismod','scelerisque','eleifend','imperdiet','interdum','semper','massa','tincidunt','ligula','urna','sodales','fermentum','tortor','lacinia','purus','iaculis','platea','dictumst','quisque','sagittis','condimentum','maximus','finibus','dignissim','lobortis','molestie','laoreet','bibendum','sollicitudin','ullamcorper','suscipit','hac','habitasse','etiam','justo','at','augue','integer','ante','vivamus','nec','aliquet','diam','curabitur','tempus','mauris','proin','felis','leo','rhoncus','efficitur'];
+        const pick = () => words[Math.floor(Math.random() * words.length)];
         const sentence = () => {
-            let s = Array.from({length: 4 + (Math.random() * 14 | 0)}, pick).join(' ');
+            let s = Array.from({length: 4 + Math.floor(Math.random() * 14)}, pick).join(' ');
             return s.charAt(0).toUpperCase() + s.slice(1) + '.';
         };
-        const paragraph = () => Array.from({length: 2 + (Math.random() * (Math.random() * 12) | 0)}, sentence).join(' ');
-        const pCount = Math.round(Math.pow(Math.random(), 0.8) * 15);
-        if (pCount === 0) return sentence();
-        return Array.from({length: pCount}, paragraph).join('\n\n');
+        const paragraph = (min, max) => Array.from({length: min + Math.floor(Math.random() * (max - min + 1))}, sentence).join(' ');
+        const r = Math.random();
+        if (r < 0.1) return sentence();
+        if (r < 0.3) return Array.from({length: 2 + Math.floor(Math.random() * 3)}, sentence).join(' ');
+        if (r < 0.55) return paragraph(8, 15);
+        if (r < 0.8) return Array.from({length: 3 + Math.floor(Math.random() * 4)}, () => paragraph(5, 12)).join('\n\n');
+        return Array.from({length: 8 + Math.floor(Math.random() * 9)}, () => paragraph(4, 14)).join('\n\n');
     }
 
     function closeMenuIfOpen() { if (menu.classList.contains('active')) toggleMenu(); }
@@ -490,6 +476,7 @@
         order.forEach(k => { const d = drops.find(d => d.dataset.t === k); well.appendChild(d); });
     }
     function applyTheme(t) {
+        localStorage.setItem('pomodoro-theme', t);
         document.body.setAttribute('data-theme', t);
         reorderDrops(inkExpanded ? ['light','dark','sepia'] : INK_ORDER[t]);
         document.getElementById('ink-well').querySelectorAll('.ink-drop').forEach(d => {
@@ -537,7 +524,7 @@
         inkExpanded = false;
         reorderDrops(INK_ORDER[document.body.getAttribute('data-theme') || 'light']);
     }
-    applyTheme('light');
+    applyTheme(localStorage.getItem('pomodoro-theme') || 'light');
 
     const CONSOLE_INJECT = `<script>
 (function(){
@@ -626,6 +613,19 @@
     editor.addEventListener('scroll', updateUI);
     editor.addEventListener('input', updateUI);
     updateUI();
+
+    // Keep footer above mobile soft keyboard
+    if (window.visualViewport) {
+        const footer = document.querySelector('.dashboard-footer');
+        const onViewportChange = () => {
+            const offset = window.innerHeight - visualViewport.height - visualViewport.offsetTop;
+            const px = Math.max(0, offset) + 'px';
+            footer.style.bottom = px;
+            editor.style.bottom = `calc(var(--footer-h) + ${px})`;
+        };
+        visualViewport.addEventListener('resize', onViewportChange);
+        visualViewport.addEventListener('scroll', onViewportChange);
+    }
 
     // PWA Service Worker Registration
     if ('serviceWorker' in navigator) {
